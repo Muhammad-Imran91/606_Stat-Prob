@@ -1,0 +1,183 @@
+---
+title: "A Time-Series Analysis of U.S. Treasury Yield Volatility Across Short and Long Maturities"
+author: "Muhammad Imran"
+output: pdf_document
+---
+
+### Introduction
+The U.S. Treasury yield curve serves as one of the most critical barometers of macroeconomic health, investor expectations, and monetary policy transmission. Representing the term structure of interest rates across various maturities, the yield curve reflects how market participants price risk, inflation, and future economic activity over time. While short-term Treasury yields are heavily anchored by immediate Federal Reserve policy actions and overnight rate targets, long-term yields are driven by broader macroeconomic forces, including long-term inflation expectations, economic growth outlooks, and structural term premiums. 
+
+A central phenomenon in financial time series is **volatility clustering**—the observation that large price or yield changes tend to be followed by large changes of either sign, while small changes tend to be followed by small changes. Understanding how short-term yields (e.g., 1-Year SVENY01) compare to long-term yields (e.g., 30-Year SVENY30) in terms of volatility and clustering across distinct macroeconomic regimes (such as the 1980s Volcker anti-inflation campaigns, the 2008 Global Financial Crisis, and subsequent zero lower bound environments) provides deep insights into monetary policy effectiveness and financial market stability. This project investigates these dynamics empirically using historical zero-coupon yield data spanning nearly six decades.
+
+**Background & Motivation:** Contextualizes the role of the U.S. Treasury yield curve as a benchmark indicator of macroeconomic expectations and central bank policy.
+
+**Problem Statement**: Highlights the contrast between short-term yield sensitivity (Federal Reserve monetary policy) and long-term yield behavior (inflation and term premiums).
+
+**Research Focus:** Formally frames the analysis of volatility clustering across structural market regimes (such as the 1980s Volcker anti-inflation shocks, the 2008 Global Financial Crisis, and zero interest rate policies).
+
+
+### Data Preparation
+
+```{r setup, echo=TRUE, results='hide', warning=FALSE, message=FALSE}
+# Load required packages
+library(readr)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(xts)
+library(zoo)
+library(viridis)
+
+# Load data directly from GitHub raw URL
+url <- "https://raw.githubusercontent.com/Muhammad-Imran91/606_Stat-Prob/main/FED-SVENY.csv"
+yc_raw <- read_csv(url)
+
+# Clean & convert Date column to Date object
+yc_raw$Date <- as.Date(yc_raw$Date)
+
+# Sort chronologically (oldest to newest)
+yc_raw <- yc_raw %>% arrange(Date)
+
+# Convert into xts object for time-series evaluation
+yc_all <- as.xts(x = yc_raw[, -1], order.by = yc_raw$Date)
+
+# Compute daily yield changes (differences) for key maturities (1, 5, 10, 20, 30 years)
+yc_key <- yc_raw %>%
+  select(Date, SVENY01, SVENY05, SVENY10, SVENY20, SVENY30)
+
+# Compute yield changes (daily percentage point difference)
+yc_returns <- yc_key %>%
+  mutate(across(starts_with("SVENY"), ~ . - lag(.), .names = "diff_{.col}")) %>%
+  drop_na(diff_SVENY01, diff_SVENY05, diff_SVENY10)
+```
+
+
+### Research Question 
+How do the daily return volatility and volatility clustering patterns of short-term US Treasury bond yields (e.g., 1-Year SVENY01) compare to long-term US Treasury bond yields (e.g., 30-Year SVENY30) across different macroeconomic regimes and financial crisis periods over time?
+
+**Formal Hypotheses:**
+* **Null Hypothesis ($H_0$):** There is no significant difference in the daily yield return variance ($\sigma^2$) or persistence of volatility clustering between short-term (1-Year) and long-term (30-Year) US Treasury bond yields during financial crisis regimes.
+* **Alternative Hypothesis ($H_A$):** Short-term Treasury yields exhibit significantly higher conditional variance ($\sigma^2$) during monetary policy shocks and recessionary regimes, whereas long-term Treasury yields display stronger baseline volatility persistence across stable market periods.
+
+
+### Cases 
+
+The cases in this dataset are daily observations of zero-coupon yield curves for U.S. Treasury securities from November 1961 through March 2019. There are **14,409 daily observations (rows)** across **30 maturity variables** (ranging from `SVENY01` to `SVENY30`, representing 1-year to 30-year bond maturities). 
+
+*Note on Missing Data:* Long-term maturities contain non-available records prior to their issuance start dates (e.g., `SVENY20` has 2,536 `NA`s and `SVENY30` has 6,090 `NA`s due to historical Treasury issuance schedules). For comparative analysis across all 30 maturities, sub-period complete case windows (e.g., 1985–2019) will be utilized.
+My comparative time-series models will either utilize complete-case analysis or focus on
+common overlapping windows (e.g., post-1985 or post-1993) where all maturities are fully active. I find this is a suitable way to negotiate with the missing data.
+
+### Data Collection 
+
+The dataset is compiled and published by the Federal Reserve Board (US Federal Reserve Economic Data / FED). The Federal Reserve calculates zero-coupon yield curves daily using price data for U.S. Treasury coupon securities fitted with the Svensson yield curve model.
+
+
+### Type of Study 
+
+This is an **observational study**. The dataset represents historical financial market observations over time without experimental manipulation or assigned treatment/control groups.
+
+
+### Data Source 
+
+The dataset is sourced from Gürkaynak, Sack, and Wright (2007), published and maintained by the Federal Reserve Board, hosted on GitHub:
+* **GitHub Repository:** [Muhammad-Imran91 / 606_Stat-Prob](https://github.com/Muhammad-Imran91/606_Stat-Prob/blob/main/FED-SVENY.csv)
+* **Raw Data URL:** `https://raw.githubusercontent.com/Muhammad-Imran91/606_Stat-Prob/main/FED-SVENY.csv`
+
+
+### Describe Your Variables?
+
+* **Date:** Quantitative temporal variable formatted as `YYYY-MM-DD`.
+* **SVENY01 to SVENY30:** Quantitative continuous variables representing estimated annualized zero-coupon yield percentages across maturities from 1 year (`SVENY01`) to 30 years (`SVENY30`).
+
+**Model and dependent Variable**
+
+In modeling yield variation and conditional volatility dynamics:
+* **Dependent Variable ($Y$):** Daily conditional variance / yield changes of short-term ($\text{diff\_SVENY01}$) versus long-term ($\text{diff\_SVENY30}$) bond yields.
+* **Independent Variables ($X$):** Maturity length, lagged yield variances ($\epsilon_{t-1}^2, \sigma_{t-1}^2$), and qualitative macroeconomic regime indicators (e.g., 1981 Volcker Anti-Inflation Shock, 2007–2008 Global Financial Crisis).
+
+
+### Relevant Summary Statistics 
+
+
+```{r summary-stats, echo=TRUE, warning=FALSE, message=FALSE}
+# Summary statistics for selected key maturities (1, 5, 10, 20, 30 years)
+summary(yc_raw %>% select(SVENY01, SVENY05, SVENY10, SVENY20, SVENY30))
+
+# Standard deviation (measuring overall historical volatility across maturities)
+sapply(yc_raw %>% select(SVENY01, SVENY05, SVENY10, SVENY20, SVENY30), sd, na.rm = TRUE)
+```
+
+```{r yield-evolution-plot, echo=TRUE, fig.width=9, fig.height=5, warning=FALSE}
+# Visualization 1: Evolution of US Treasury Bond Yields Over Time
+plot.zoo(x = yc_all, plot.type = "single", col = viridis(n = 30),
+         xlab = "Date", ylab = "Yield (%)",
+         main = "Evolution of US Treasury Bond Yields (1 to 30 Year Maturities)")
+legend("topright", legend = c("SVENY01", "SVENY05", "SVENY10", "SVENY20", "SVENY30"),
+       col = viridis(30)[c(1, 5, 10, 20, 30)], lty = 1, lwd = 2, cex = 0.7)
+```
+
+```{r volatility-boxplot, echo=TRUE, fig.width=8, fig.height=5, warning=FALSE}
+# Visualization 2: Distribution and Spread of Yield Changes (Short vs Long Term)
+yc_long <- yc_returns %>%
+  pivot_longer(cols = starts_with("diff_"), names_to = "Maturity", values_to = "Yield_Change") %>%
+  drop_na(Yield_Change)
+
+ggplot(yc_long, aes(x = Maturity, y = Yield_Change, fill = Maturity)) +
+  geom_boxplot(outlier.alpha = 0.2, outlier.size = 0.8) +
+  theme_minimal() +
+  scale_fill_viridis_d() +
+  coord_cartesian(ylim = c(-0.5, 0.5)) +
+  labs(title = "Distribution of Daily Yield Changes Across Maturities",
+       x = "Bond Maturity Difference",
+       y = "Daily Yield Change (%)")
+```
+
+```{r volatility-clustering-plot, echo=TRUE, fig.width=9, fig.height=5, warning=FALSE}
+# Visualization 3: Volatility Clustering in Short-Term (1-Yr) vs Long-Term (30-Yr) Yield Changes
+ggplot(yc_returns %>% drop_na(diff_SVENY30), aes(x = Date)) +
+  geom_line(aes(y = diff_SVENY01, color = "1-Year Maturity (SVENY01)"), alpha = 0.6) +
+  geom_line(aes(y = diff_SVENY30, color = "30-Year Maturity (SVENY30)"), alpha = 0.6) +
+  scale_color_manual(values = c("1-Year Maturity (SVENY01)" = "#440154FF", 
+                                "30-Year Maturity (SVENY30)" = "#FDE725FF")) +
+  theme_minimal() +
+  labs(title = "Volatility Clustering: Daily Yield Changes (1-Yr vs 30-Yr)",
+       x = "Year", y = "Daily Yield Difference", color = "Maturity")
+```
+
+
+
+**Detailed Statistical Interpretations**
+
+**1. Central Tendency: Mean vs. Median (The Shape of the Curve)
+What it shows:** 
+
+For short- and medium-term yields (SVENY01 to SVENY10), the mean and median are remarkably close (e.g., 1-Year mean is 5.06% and median is 5.04%). This indicates relatively symmetric distributions around the historical average over the 58-year span.
+
+**The Term Structure Effect:** 
+
+Notice how the mean yield increases as maturity lengthens from 1 year (5.06%) up to 10–20 years (~6.42%), reflecting the standard liquidity premium and normal upward-sloping yield curve where investors demand higher compensation for locking in capital over longer horizons. Interestingly, the 30-year mean drops back to 5.66%, which often occurs due to secular declining interest rate trends and structural demand from pension funds.
+
+**2. Dispersion & Volatility: Standard Deviation** 
+What it shows: There is a clear inverse relationship between maturity length and absolute yield volatility.
+
+The 1-Year yield (SVENY01) has the highest standard deviation (3.29%).
+
+The 30-Year yield (SVENY30) has the lowest standard deviation (1.96%).
+
+**Economic Interpretation:**
+Short-term rates are highly sensitive to immediate Federal Reserve monetary policy (rate hikes or emergency rate cuts during crises). Long-term rates are anchored by macroeconomic expectations of long-term inflation and economic growth, making them less reactive on a day-to-day basis to sudden central bank interventions. This directly supports your research question comparing short-term vs. long-term volatility.
+
+**3. Extremes: Minimums and Maximums (Macroeconomic Regimes)
+Maximums (~14% to 16%):** 
+The maximum values across all maturities occurred in the early 1980s, driven by Federal Reserve Chairman Paul Volcker's aggressive monetary tightening to crush rampant stagflation.
+
+Minimums (Near 0%): The minimum values (such as 0.08% for the 1-year yield) occurred during the post-2008 Global Financial Crisis (Quantitative Easing / Zero Interest Rate Policy era).
+
+**4. Data Completeness & Missing Values (Crucial for Methods Section)**
+What it shows: While 1-year and 5-year yields are complete across all 14,409 trading days (
+N=14,409), 20-year and 30-year yields contain significant missing values (4,995 and 6,090 NAs respectively).
+
+Why this happens: The U.S. Treasury did not issue 30-year bonds continuously throughout history (notably suspending 30-year issuance between 2002 and 2006).
+
+Pro-tip for your report: Acknowledging this missing data in your proposal shows rigorous methodology. You can state that your comparative time-series models will either utilize complete-case analysis or focus on common overlapping windows (e.g., post-1985 or post-1993) where all maturities are fully active.
