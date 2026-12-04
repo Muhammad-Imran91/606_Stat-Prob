@@ -1,0 +1,300 @@
+---
+title: "Multiple Linear Regression: Grading the Professor"
+format:
+  html:
+    toc: true
+    toc-location: right
+    number-sections: false
+---
+
+## Getting started
+
+```{r setup, message=FALSE, warning=FALSE}
+# If needed: install.packages(c('tidyverse','openintro','GGally'))
+library(tidyverse)
+library(openintro)
+library(GGally)
+set.seed(607)
+data(evals, package = 'openintro')
+glimpse(evals)
+stopifnot(all(complete.cases(evals)))
+# Format fitted equations, including indicator terms.
+eq <- function(m) {
+  b <- coef(m)
+  paste0(round(b[1], 4), paste(sprintf(' %s %.4f * %s',
+    ifelse(b[-1] < 0, '-', '+'), abs(b[-1]), names(b)[-1]), collapse=''))
+}
+# Common regression diagnostics.
+diag_plots <- function(m) {
+  d <- tibble(fitted = fitted(m), residual = resid(m),
+              standardized = rstandard(m), order = seq_along(resid(m)))
+  print(ggplot(d, aes(fitted, residual)) + geom_point(alpha=.5) +
+    geom_hline(yintercept=0, linetype=2) + geom_smooth(se=FALSE) + theme_minimal())
+  print(ggplot(d, aes(sample=standardized)) + stat_qq() + stat_qq_line() + theme_minimal())
+  print(ggplot(d, aes(fitted, sqrt(abs(standardized)))) + geom_point(alpha=.5) +
+    geom_smooth(se=FALSE) + labs(y='Square root of absolute standardized residual') + theme_minimal())
+  print(ggplot(d, aes(order, residual)) + geom_point(alpha=.5) +
+    geom_hline(yintercept=0, linetype=2) + theme_minimal())
+}
+```
+
+The unit of observation is a course. The supplied lab reports 463 rows and 23 columns (21 substantive variables plus two identifiers).
+
+
+## Exercise 1
+
+**Question:** Is this an observational study or an experiment? The original research question posed in the paper is whether beauty leads directly to the differences in course evaluations. Given the study design, is it possible to answer this question as it is phrased? If not, rephrase the question.
+
+**Answer:**
+
+This is an observational study: neither beauty nor other instructor characteristics were randomly assigned. A causal effect cannot be established because confounding may explain the association. A suitable question is: Is average instructor beauty rating associated with course evaluation scores?
+
+## Exercise 2
+
+**Question:** Describe the distribution of score. Is the distribution skewed? What does that tell you about how students rate courses? Is this what you expected to see? Why, or why not?
+
+**Answer:**
+
+```{r}
+summary(evals$score)
+ggplot(evals, aes(score)) + geom_histogram(binwidth=.2, boundary=0, color='white') + theme_minimal()
+```
+Scores are concentrated near the upper end of the 1–5 scale, with a longer lower tail (left skew). Students generally rate courses favorably. This is plausible because satisfactory courses may be common and the scale has an upper ceiling; response bias is also possible, but cannot be established from the histogram.
+
+## Exercise 3
+
+**Question:** Excluding score, select two other variables and describe their relationship with each other using an appropriate visualization.
+
+**Answer:**
+
+```{r}
+ggplot(evals, aes(gender, bty_avg)) + geom_boxplot() + geom_jitter(width=.12, alpha=.2) + theme_minimal()
+evals %>% group_by(gender) %>% summarise(n=n(), median=median(bty_avg), mean=mean(bty_avg), IQR=IQR(bty_avg))
+```
+The boxplots compare beauty ratings across gender categories. Female instructors tend to have higher beauty ratings in this course-level sample, although the distributions overlap. Repeated courses can give some professors more weight.
+
+## Exercise 4
+
+**Question:** Before you draw conclusions about the trend, compare the number of observations in the data frame with the approximate number of points on the scatterplot. Is anything awry? Replot the scatterplot, but this time use geom_jitter as your layer. What was misleading about the initial scatterplot?
+
+**Answer:**
+
+```{r}
+ggplot(evals, aes(bty_avg, score)) + geom_point() + theme_minimal()
+nrow(evals)
+nrow(distinct(evals, bty_avg, score))
+ggplot(evals, aes(bty_avg, score)) + geom_jitter(width=.06, height=.04, alpha=.5) + theme_minimal()
+```
+There are 463 observations, but fewer distinct coordinate pairs. Overplotting hides observations with identical or nearly identical ratings. Jitter reveals their density without changing the underlying data used for regression.
+
+## Exercise 5
+
+**Question:** Let’s see if the apparent trend in the plot is something more than natural variation. Fit a linear model called m_bty to predict average professor score by average beauty rating. Write out the equation for the linear model and interpret the slope. Is average beauty score a statistically significant predictor? Does it appear to be a practically significant predictor?
+
+**Answer:**
+
+```{r}
+m_bty <- lm(score ~ bty_avg, data=evals)
+summary(m_bty)
+eq(m_bty)
+ggplot(evals, aes(bty_avg, score)) + geom_jitter(width=.06,height=.04,alpha=.5) + geom_smooth(method='lm', formula=y~x) + theme_minimal()
+ggplot(evals, aes(bty_avg, score)) + geom_jitter(width=.06,height=.04,alpha=.5) + geom_smooth(method='lm', formula=y~x,se=FALSE) + theme_minimal()
+```
+The fitted equation is $\widehat{score}=`r eq(m_bty)`$. A one-point increase in beauty rating is associated with an estimated `r round(coef(m_bty)[2],4)` point increase in course score. The conventional p-value is `r signif(coef(summary(m_bty))[2,4],4)`, statistically significant at 5%. However, the effect is small on the five-point scale and the model explains only `r round(100*summary(m_bty)$r.squared,2)`% of variation. The shaded band is a confidence interval for the fitted mean, not a prediction interval for individual courses.
+
+## Exercise 6
+
+**Question:** Use residual plots to evaluate whether the conditions of least squares regression are reasonable. Provide plots and comments for each one (see the Simple Regression Lab for a reminder of how to make these).
+
+**Answer:**
+
+```{r}
+diag_plots(m_bty)
+```
+Linearity: inspect the residual smooth for systematic curvature; the linear trend is a reasonable first approximation. Normality: the bounded score and long lower tail produce departures from normality, especially in the lower tail of the Q-Q plot. Constant variance: the upper score ceiling can restrict residual spread at high fitted values; inspect the scale-location plot for changing spread. Independence: the order plot is only a screening tool; multiple courses from the same professor may be correlated. Consequently conventional inference requires caution.
+
+### Allied task: correlation among beauty measures
+```{r}
+ggplot(evals, aes(bty_f1lower,bty_avg)) + geom_point() + theme_minimal()
+evals %>% summarise(correlation=cor(bty_avg,bty_f1lower))
+evals %>% select(contains('bty')) %>% ggpairs()
+```
+The reported correlation is 0.844. The average is constructed from the six individual ratings, so including all six and their average would create exact or near collinearity. Use the average as the representative predictor.
+
+## Exercise 7
+
+**Question:** P-values and parameter estimates should only be trusted if the conditions for the regression are reasonable. Verify that the conditions for this model are reasonable using diagnostic plots.
+
+**Answer:**
+
+```{r}
+m_bty_gen <- lm(score ~ bty_avg + gender, data=evals)
+summary(m_bty_gen)
+diag_plots(m_bty_gen)
+```
+The additive linear model is a reasonable descriptive approximation, but the Q-Q plot should be checked for the pronounced lower tail and the scale-location plot for unequal spread. The score ceiling limits residuals. The residual order plot cannot establish independence because courses are clustered by professor. These limitations qualify ordinary least-squares p-values.
+
+## Exercise 8
+
+**Question:** Is bty_avg still a significant predictor of score? Has the addition of gender to the model changed the parameter estimate for bty_avg?
+
+**Answer:**
+
+```{r}
+tibble(model=c('Beauty only','Beauty and gender'), slope=c(coef(m_bty)[2],coef(m_bty_gen)[2]), p=c(coef(summary(m_bty))[2,4],coef(summary(m_bty_gen))[2,4]))
+```
+Yes. The supplied output gives a beauty coefficient of 0.07416 and p = 0.00000648 after controlling for gender. The slope increases relative to the simple model. The fitted gender-specific equations are female: 3.74734 + 0.07416 × beauty; male: 3.91973 + 0.07416 × beauty. At equal beauty ratings, male instructors have a predicted score 0.17239 higher.
+
+## Exercise 9
+
+**Question:** What is the equation of the line corresponding to those with color pictures? (Hint: For those with color pictures, the parameter estimate is multiplied by 1.) For two professors who received the same beauty rating, which color picture tends to have the higher course evaluation score?
+
+**Answer:**
+
+The question switches from gender to picture color without defining a corresponding model. Fit an additive beauty-and-picture-color model explicitly, using black and white as the reference. The original grouped smoothing plot fits separate slopes, unlike this additive model.
+```{r}
+# Encode color directly, avoiding relevel() and category spelling issues.
+evals$pic_color <- factor(ifelse(tolower(trimws(as.character(evals$pic_color))) == 'color',
+                                 'color', 'non-color'),
+                          levels = c('non-color', 'color'))
+stopifnot(all(table(evals$pic_color) > 0))
+m_bty_color <- lm(score ~ bty_avg + pic_color, data=evals)
+summary(m_bty_color)
+b <- coef(m_bty_color)
+ggplot(evals, aes(bty_avg,score,color=pic_color)) + geom_smooth(method='lm',formula=y~x,se=FALSE) + theme_minimal()
+```
+For color pictures: predicted score = `r round(b[1]+b[3],4)` + `r round(b[2],4)` × beauty. For black-and-white pictures: predicted score = `r round(b[1],4)` + `r round(b[2],4)` × beauty. At equal beauty, `r if(b[3]<0) 'black-and-white pictures' else 'color pictures'` have the higher predicted score, by `r round(abs(b[3]),4)` points.
+
+## Exercise 10
+
+**Question:** Create a new model called m_bty_rank with gender removed and rank added in. How does R appear to handle categorical variables that have more than two levels? Note that the rank variable has three levels: teaching, tenure track, tenured.
+
+**Answer:**
+
+```{r}
+m_bty_rank <- lm(score ~ bty_avg + rank, data=evals)
+summary(m_bty_rank)
+levels(evals$rank)
+contrasts(evals$rank)
+```
+R uses two indicator variables for the three rank categories, with teaching as reference. Each rank coefficient compares that rank with teaching at the same beauty rating. The beauty coefficient represents a one-point increase holding rank fixed.
+
+## Exercise 11
+
+**Question:** Which variable would you expect to have the highest p-value in this model? Why? Hint: Think about which variable would you expect to not have any association with the professor score.
+
+**Answer:**
+
+Before fitting the full model, I would expect cls_profs (single versus multiple instructors) to have a high p-value because the number of instructors need not directly reflect teaching quality. This is a hypothesis rather than a result.
+
+## Exercise 12
+
+**Question:** Check your suspicions from the previous exercise. Include the model output in your response.
+
+**Answer:**
+
+```{r}
+m_full <- lm(score ~ rank + gender + ethnicity + language + age + cls_perc_eval + cls_students + cls_level + cls_profs + cls_credits + bty_avg + pic_outfit + pic_color, data=evals)
+summary(m_full)
+drop1(m_full,test='F')
+```
+The supplied full-model output confirms that cls_profssingle has the largest coefficient p-value (0.77806). The full model has R-squared 0.1871 and adjusted R-squared 0.1617. The overall F-test is significant, but most score variation remains unexplained.
+
+## Exercise 13
+
+**Question:** Interpret the coefficient associated with the ethnicity variable.
+
+**Answer:**
+
+The coefficient for ethnicitynot minority is 0.12349. Holding all other predictors fixed, courses taught by non-minority instructors are predicted to receive scores about 0.123 points higher than courses taught by minority instructors. The p-value is 0.11698, so this difference is not statistically significant at 5%. It does not establish a causal effect.
+
+## Exercise 14
+
+**Question:** Drop the variable with the highest p-value and re-fit the model. Did the coefficients and significance of the other explanatory variables change? (One of the things that makes multiple regression interesting is that coefficient estimates depend on the other variables that are included in the model.) If not, what does this say about whether or not the dropped variable was collinear with the other explanatory variables?
+
+**Answer:**
+
+```{r}
+m_reduced <- update(m_full, . ~ . - cls_profs)
+summary(m_reduced)
+common <- intersect(names(coef(m_full)),names(coef(m_reduced)))
+tibble(term=common, full=coef(m_full)[common], reduced=coef(m_reduced)[common],
+       change=reduced-full, p_full=coef(summary(m_full))[common,4],
+       p_reduced=coef(summary(m_reduced))[common,4])
+anova(m_reduced,m_full)
+```
+The coefficients need not remain exactly identical. The comparison table quantifies the changes and whether significance crosses 0.05. Small changes suggest that cls_profs contributes little unique information and does not strongly distort the remaining estimates; this is not proof of absence of collinearity.
+
+## Exercise 15
+
+**Question:** Using backward-selection and p-value as the selection criterion, determine the best model. You do not need to show all steps in your answer, just the output for the final model. Also, write out the linear model for predicting score based on the final model you settle on.
+
+**Answer:**
+
+Use backward elimination with a 5% threshold and partial F-test p-values for entire terms, so multi-level rank is retained or removed as a unit.
+```{r}
+m_final <- m_full
+repeat {
+  tests <- drop1(m_final,test='F')
+  p <- tests[-1,'Pr(>F)']; names(p) <- rownames(tests)[-1]
+  p <- p[!is.na(p)]
+  if (!length(p) || max(p)<=.05) break
+  m_final <- update(m_final, as.formula(paste('. ~ . -',names(which.max(p)))))
+}
+summary(m_final)
+formula(m_final)
+eq(m_final)
+```
+The final fitted equation is: predicted score = `r eq(m_final)`. Categorical coefficient names denote indicators equal to one for the named level and zero for the reference. Selection is sample-dependent and post-selection p-values are exploratory.
+
+## Exercise 16
+
+**Question:** Verify that the conditions for this model are reasonable using diagnostic plots.
+
+**Answer:**
+
+```{r}
+diag_plots(m_final)
+plot(m_final, which=4)
+```
+Assess linearity from the residual-versus-fitted smooth, normality from the Q-Q plot, and constant variance from the scale-location plot. The bounded response makes perfect normality and constant variance unlikely, particularly near the upper ceiling. Cook's distance identifies potentially influential courses, not automatic exclusions. Independence remains questionable because of repeated professors. The model is useful descriptively but standard inference is qualified.
+
+## Exercise 17
+
+**Question:** The original paper describes how these data were gathered by taking a sample of professors from the University of Texas at Austin and including all courses that they have taught. Considering that each row represents a course, could this new information have an impact on any of the conditions of linear regression?
+
+**Answer:**
+
+Yes. Courses taught by the same professor share characteristics and may have correlated errors, violating independence. Ordinary standard errors can be misleading. Cluster-robust standard errors or a professor-level random intercept are possible remedies.
+```{r}
+evals %>% count(prof_id) %>% summarise(professors=n(), repeated=sum(n>1), max_courses=max(n))
+# Optional cluster-robust inference if packages are installed.
+if (requireNamespace('sandwich',quietly=TRUE) && requireNamespace('lmtest',quietly=TRUE)) {
+  print(lmtest::coeftest(m_final, vcov.=sandwich::vcovCL(m_final,cluster=evals$prof_id)))
+}
+```
+
+## Exercise 18
+
+**Question:** Based on your final model, describe the characteristics of a professor and course at University of Texas at Austin that would be associated with a high evaluation score.
+
+**Answer:**
+
+```{r}
+# Describe favorable directions for every retained predictor.
+co <- coef(m_final)[-1]
+tibble(term=names(co), estimate=as.numeric(co), favorable=ifelse(co>0,'Higher value / named category','Lower value / reference category'))
+```
+A high predicted evaluation is associated with the favorable directions shown above, holding other retained predictors fixed. In particular, the full-model evidence suggests higher beauty, younger age, higher evaluation participation, male gender, English-language degree background, one-credit courses and black-and-white pictures are favorable associations; the final table identifies which survive selection. These are not causal recommendations or measures of teaching effectiveness.
+
+## Exercise 19
+
+**Question:** Would you be comfortable generalizing your conclusions to apply to professors generally (at any university)? Why or why not?
+
+**Answer:**
+
+No. The data are from one university, and its students, courses, evaluation procedures and instructor population may differ from those elsewhere. Repeated courses also affect the effective sample size. Generalization requires representative multi-university data and validation. The observational design does not establish causation even within the original university.
+
+## Source and reproducibility
+
+Source: supplied OpenIntro multiple linear regression lab, *Grading the professor*, using `openintro::evals`. Model outputs and plots are generated when knitted. The R runtime was unavailable during preparation, so execution and plot-specific observations have not been independently verified.
